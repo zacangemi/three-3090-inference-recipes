@@ -23,7 +23,13 @@ With the same three cards, the same placement and speculative decoding off, I re
 | 300 W | 52.89 | 21.04 | 31.364 | −0.07% |
 | 350 W | 53.06 | 21.02 | 31.385 | Reference |
 
-At 350 W per card, median draw during generation was **201 W on the INNO, 192 W on the upper Founders Edition and 163 W on the lower FE**. Raising the limit left typical decode draw well below even the lowest setting. The difference was larger while reading input. Pooled fresh prefill on those same probes went from **592.6 t/s at 250 W to 619.6 at 350 W**. With one replay per cap, the tiny reversals in decode give little reason to prefer 275 or 300 W for speed. I kept 250 W. The DFlash2 and DeepSeek results elsewhere in this study were measured at 250 W per card. [Per-request engine timings](data/qwen-requests.csv) · [Cap readbacks and decode power](data/qwen-power-caps.csv) · [All nine depths](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/data/third-3090-power-sweep.csv)
+![Decode loss versus 350 W. At 250, 275, 300 and 350 W per GPU the measured losses were 0.04%, −0.02%, 0.07% and 0%.](figures/qwen-power-decode.png)
+
+At 350 W per card, median draw during generation was **201 W on the INNO, 192 W on the upper Founders Edition and 163 W on the lower FE**. With one replay per cap, the tiny reversals in decode give little reason to prefer 275 or 300 W for speed.
+
+![Fresh prefill loss versus 350 W. At 250, 275, 300 and 350 W per GPU the losses were 4.35%, 1.88%, 0.90% and 0%.](figures/qwen-power-prefill.png)
+
+On the same 25 probes, reading 247,904 fresh tokens pooled **592.6 t/s at 250 W and 619.6 at 350 W**, a **4.35% loss** at the lower cap. Single-stream decode often spends much of each step moving weights and cached state. Prefill processes many input tokens together, giving the GPU more arithmetic to do per byte read. The measured power response fits that explanation. Pinpointing the limiting operation on this CPU/GPU split would require a kernel profile. I kept 250 W for daily use. The DFlash2 and DeepSeek results here were measured at that setting. [NVIDIA’s inference guide](https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/) · [Per-request engine timings](data/qwen-requests.csv) · [Cap readbacks and decode power](data/qwen-power-caps.csv) · [All nine depths](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/data/third-3090-power-sweep.csv)
 
 ### What did DFlash2 buy at 250 W?
 

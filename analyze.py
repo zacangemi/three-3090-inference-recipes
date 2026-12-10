@@ -57,11 +57,11 @@ def check_matching(rows, runs, compare_cache=False):
             assert len({(r['context_tokens'], r['cached_tokens'], r['fresh_tokens']) for r in pair}) == 1
 
 
-def report_power_caps(qwen):
+def power_cap_rates(qwen):
     caps = read('qwen-power-caps.csv')
     assert [int(c['cap_w_per_gpu']) for c in caps] == [250, 275, 300, 350]
     check_matching(qwen, [c['run'] for c in caps], compare_cache=True)
-    measured = []
+    measured = {}
     for cap in caps:
         rows = subset(qwen, cap['run'])
         fixed = [r for r in rows if 'vision' not in r['case']]
@@ -70,13 +70,27 @@ def report_power_caps(qwen):
         early = [r for r in fixed if '-speed-4096-' in r['case']]
         boundary = [r for r in fixed if 'boundary' in r['case']]
         assert len(early) == 3 and len(boundary) == 1 and int(boundary[0]['context_tokens']) == 261873
-        measured.append((cap['cap_w_per_gpu'], mean(decode([r]) for r in early),
-                         decode(boundary), decode(fixed), prefill(fixed)))
-    reference = measured[-1][3]
-    print('\nQwen board cap per GPU / early decode / boundary decode / pooled decode / vs 350 W / pooled prefill')
-    for cap, early, boundary, pooled, prompt in measured:
-        change = 100 * (pooled / reference - 1)
-        print(f'{cap} W   {early:6.2f}   {boundary:6.2f}   {pooled:6.3f}   {change:+.2f}%   {prompt:6.1f}')
+        measured[int(cap['cap_w_per_gpu'])] = {
+            'early': mean(decode([r]) for r in early),
+            'boundary': decode(boundary),
+            'decode': decode(fixed),
+            'prefill': prefill(fixed),
+        }
+    return measured
+
+
+def throughput_loss(rate, reference):
+    return 100 * (1 - rate / reference)
+
+
+def report_power_caps(qwen):
+    rates = power_cap_rates(qwen)
+    print('\nBoard cap / early decode / boundary decode / pooled decode / decode loss / pooled prefill / prefill loss')
+    for cap, row in rates.items():
+        decode_loss = throughput_loss(row['decode'], rates[350]['decode'])
+        prefill_loss = throughput_loss(row['prefill'], rates[350]['prefill'])
+        print(f"{cap} W   {row['early']:6.2f}   {row['boundary']:6.2f}   {row['decode']:6.3f}   "
+              f"{decode_loss:+.2f}%   {row['prefill']:6.1f}   {prefill_loss:+.2f}%")
 
 
 def main():

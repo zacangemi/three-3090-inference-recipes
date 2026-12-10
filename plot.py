@@ -3,7 +3,7 @@ import matplotlib
 matplotlib.use('Agg')
 from matplotlib import pyplot as plt
 from matplotlib.ticker import FuncFormatter, MultipleLocator
-from analyze import ROOT, decode, prefill, qwen_bands, read, session_hours, subset
+from analyze import ROOT, decode, prefill, power_cap_rates, throughput_loss, qwen_bands, read, session_hours, subset
 
 plt.rcParams.update({'font.family':'DejaVu Sans','font.size':11,'axes.labelcolor':'#283b41',
                      'text.color':'#192b32','xtick.color':'#445960','ytick.color':'#445960',
@@ -34,10 +34,49 @@ def save(fig,ax,name,foot):
     fig.text(.08,.035,foot,fontsize=9,color='#425760')
     fig.savefig(ROOT/'figures'/name,dpi=170)
     plt.close(fig)
+
+def plot_power_loss(rates, phase, color, workload):
+    reference = rates[350][phase]
+    fig = plt.figure(figsize=(8, 4.1))
+    ax = fig.add_axes([.16, .28, .49, .47])
+    fig.text(.045, .90, f'Qwen {phase} at four power caps', fontsize=22, fontweight='bold')
+    fig.text(.045, .82, 'Three RTX 3090s  ·  one raw Qwen replay per cap  ·  speculation off', fontsize=12)
+    ax.set_xlim(-.4, 5)
+    ax.set_ylim(3.5, -.5)
+    ax.set_xticks(range(6), labels=[f'{n}%' for n in range(6)])
+    ax.set_yticks(range(len(rates)), labels=[f'{cap} W' for cap in rates])
+    ax.set_axisbelow(True)
+    ax.grid(axis='x', color='#dce5e5')
+    ax.axvline(0, color=gray, linewidth=1)
+    ax.tick_params(length=0, pad=6, labelsize=12)
+    ax.set_xlabel('Throughput loss vs 350 W per GPU', labelpad=8)
+    ax.spines['bottom'].set_visible(False)
+    fig.text(.115, .745, 'Per GPU', ha='right', fontsize=10, color=gray)
+    fig.text(.80, .745, 'Loss', ha='right', fontsize=11, color=gray)
+    fig.text(.95, .745, 'Tokens/s', ha='right', fontsize=11, color=gray)
+    for y, (cap, row) in enumerate(rates.items()):
+        rate = row[phase]
+        loss = throughput_loss(rate, reference)
+        ax.hlines(y, min(loss, 0), max(loss, 0), color=color, linewidth=4)
+        ax.plot(loss, y, 'o', color=gray if cap == 350 else color, markersize=6)
+        text_y = fig.transFigure.inverted().transform(ax.transData.transform((0, y)))[1]
+        loss_label = f'{loss:.2f}%'.replace('-', '−')
+        fig.text(.80, text_y, loss_label, ha='right', va='center', fontsize=13)
+        precision = 3 if phase == 'decode' else 1
+        fig.text(.95, text_y, f'{rate:.{precision}f}', ha='right', va='center', fontsize=13)
+    fig.text(.045, .093, workload, fontsize=10)
+    fig.text(.045, .039, 'Both charts use the same scale. A negative loss means the measured rate was faster.', fontsize=10)
+    fig.savefig(ROOT / 'figures' / f'qwen-power-{phase}.png', dpi=170)
+    plt.close(fig)
+
+
 def main():
     fig,(a,b)=setup('Qwen generation through a long conversation',
                     'Three RTX 3090s at 250 W each  ·  same placement, prompts and cache reuse')
     q=read('qwen-requests.csv')
+    rates = power_cap_rates(q)
+    plot_power_loss(rates, 'decode', teal, '25 matched probes per cap · 9,446 timed output-token intervals per replay.')
+    plot_power_loss(rates, 'prefill', amber, '25 matched probes per cap · 247,904 freshly evaluated input tokens per replay.')
     for run,label,color,marker in series:
         rows=subset(q,run)
         x,y=zip(*qwen_bands(rows))
