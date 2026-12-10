@@ -23,7 +23,7 @@ for word in recipe['arguments']:
             parser.error(f'set {name} to the local path of {recipe["model_files"][name]}')
         word = path or recipe['model_files'][name]
     command.append(word)
-command.extend(['--host','127.0.0.1','--port',str(args.port),'--threads','16','--threads-batch','16'])
+command.extend(['--host','localhost','--port',str(args.port),'--threads','16','--threads-batch','16'])
 if args.print:
     print(shlex.join(command))
 else:
