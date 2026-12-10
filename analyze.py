@@ -63,6 +63,7 @@ def power_cap_rates(qwen):
     check_matching(qwen, [c['run'] for c in caps], compare_cache=True)
     measured = {}
     for cap in caps:
+        assert cap['spec_type'] == 'none'
         rows = subset(qwen, cap['run'])
         fixed = [r for r in rows if 'vision' not in r['case']]
         assert len(rows) == 26 and len(fixed) == 25

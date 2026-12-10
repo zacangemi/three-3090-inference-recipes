@@ -14,7 +14,7 @@ I used **Qwen3.8-Flash-Next UD-Q4_K_XL**. In the hardware comparison the two-car
 
 I set a 250 W board-power limit on each 3090 to keep the workstation within my electrical budget. Three cards at 250 W have a combined GPU allowance of **750 W**, down from **1,050 W** at 350 W each. The runs recorded GPU board power. Whole-system draw at the outlet was unmeasured.
 
-With the same three cards, the same placement and speculative decoding off, I replayed the same 26 Qwen requests once at each cap. The table reports generation in tokens/s. The early column averages three probes at 4,382–5,281 input tokens. The boundary column is one probe at 261,873 tokens. The pooled column covers all 25 fixed-length generation probes.
+I replayed the same 26 Qwen requests once at each cap, keeping all three cards and the weight placement fixed. **Speculative decoding was disabled in all four runs** (`--spec-type none`). The DFlash2 test below was a separate experiment at 250 W. The table reports generation in tokens/s. The early column averages three probes at 4,382–5,281 input tokens. The boundary column is one probe at 261,873 tokens. The pooled column covers all 25 fixed-length generation probes.
 
 | Cap per GPU | Early decode | Boundary decode | Pooled decode | Pooled change vs 350 W |
 |---:|---:|---:|---:|---:|

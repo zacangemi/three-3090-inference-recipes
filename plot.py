@@ -40,7 +40,7 @@ def plot_power_loss(rates, phase, color, workload):
     fig = plt.figure(figsize=(8, 4.1))
     ax = fig.add_axes([.16, .28, .49, .47])
     fig.text(.045, .90, f'Qwen {phase} at four power caps', fontsize=22, fontweight='bold')
-    fig.text(.045, .82, 'Three RTX 3090s  ·  one raw Qwen replay per cap  ·  speculation off', fontsize=12)
+    fig.text(.045, .82, 'Three RTX 3090s  ·  one replay per cap  ·  speculative decoding off', fontsize=12)
     ax.set_xlim(-.4, 5)
     ax.set_ylim(3.5, -.5)
     ax.set_xticks(range(6), labels=[f'{n}%' for n in range(6)])
