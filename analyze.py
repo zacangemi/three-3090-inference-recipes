@@ -102,7 +102,7 @@ def main():
     entries = {(r['server_log_sha256'], r['line_number']): r['entry'] for r in read('native-timings.csv')}
     timing = re.compile(r'\| task +(\d+) \| +(prompt eval|eval) time += +([\d.]+) ms / +(\d+) tokens')
     checked = 0
-    for group in [qwen, ds, turns, depths, read('qwen-december.csv'), read('deepseek-microbatch.csv')]:
+    for group in [qwen, ds, turns, depths, read('qwen-december.csv'), read('deepseek-microbatch.csv'), read('qwen-original-depth-requests.csv')]:
         for r in group:
             assert int(r['context_tokens']) == int(r['cached_tokens']) + int(r['fresh_tokens'])
             assert int(r['prefill_line']) < int(r['decode_line'])

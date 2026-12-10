@@ -119,4 +119,6 @@ def main():
     plt.close(fig)
 
 if __name__ == '__main__':
+    from plot_qwen_draft_depth import make
     main()
+    make(ROOT/'data', ROOT/'figures')

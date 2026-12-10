@@ -49,7 +49,11 @@ Draft depth is the maximum number of tokens the drafter can propose in one round
 | DFlash2 depth 6 | 57.9 t/s | 6,726 / 7,951 (84.6%) | 10:46 | Pass |
 | DFlash2 depth 7 | 59.5 t/s | 6,832 / 8,239 (82.9%) | 10:42 | Failed requested structure |
 
-Depth seven got the most proposals accepted. Its entire replay still finished between the two depth-five times. At the boundary the two depth-five runs generated at **40.24 and 28.24 t/s** on the same request. Near 166K they both exceeded 64 t/s. The repeated-list probes favored speculation, and the sampler was unseeded. Depth seven named the correct shapes in order but returned objects where the caller requested strings. Depth five passed twice, so I kept it. DFlash2 depths 1–4 are unmeasured here. The December production recipe uses a newer engine and moves two additional expert tensors to host RAM. A sweep on that recipe needs its own depth-five control. [November requests](data/qwen-requests.csv) · [Replay times and checks](data/qwen-trials.csv) · [December recipe](recipes/qwen-original.json)
+Depth seven got the most proposals accepted. Its entire replay still finished between the two depth-five times. At the boundary the two depth-five runs generated at **40.24 and 28.24 t/s** on the same request. Near 166K they both exceeded 64 t/s. The repeated-list probes favored speculation, and the sampler was unseeded. Depth seven named the correct shapes in order but returned objects where the caller requested strings. Depth five passed twice, so I kept it. The later production-build study adds depths 1–4 and repeats the full comparison. The December production recipe uses a newer engine and moves two additional expert tensors to host RAM. A sweep on that recipe needs its own depth-five control. [November requests](data/qwen-requests.csv) · [Replay times and checks](data/qwen-trials.csv) · [December recipe](recipes/qwen-original.json)
+
+### All seven depths on Qwen Original
+
+With drafting off I measured **31.1 tokens/s** across the fixed-output probes. The two depth-five passes delivered **60.7 and 61.9 tokens/s**. The highest pooled decode rate in the sweep was **66.5 tokens/s** at depth 7. The shortest complete 26-request replay took **10m 29s** at depth 7. The study includes a separate cold full-window read and an archived tool request for every setting. [Complete December comparison, charts and timings](QWEN-DRAFT-DEPTH.md)
 
 ## DeepSeek · two changes for two different bottlenecks
 
@@ -104,4 +108,4 @@ python3 analyze.py
 python3 serve.py deepseek-performance --print
 ```
 
-The first command checks 314 request timings against paired entries from 25 native server logs and recomputes the headline rates. It needs only Python 3 and the included CSVs. [Native timing lines](data/native-timings.csv) The second prints the launch arguments without loading a model. [Methods, units, model files and launch instructions](METHODS.md) · [Six recorded configurations](recipes) · [Underlying measurements](data)
+The first command checks 566 request timings against paired entries from 34 native server logs and recomputes the headline rates. It needs only Python 3 and the included CSVs. [Native timing lines](data/native-timings.csv) The second prints the launch arguments without loading a model. [Methods, units, model files and launch instructions](METHODS.md) · [Six recorded configurations](recipes) · [Underlying measurements](data)
