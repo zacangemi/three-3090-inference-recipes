@@ -1,0 +1,58 @@
+# Tuning Qwen and DeepSeek on Three RTX 3090s
+
+I wanted a coding model to keep answering quickly after it had read a large project. My workstation has three 24 GiB RTX 3090s, 128 GB of system RAM and one 16-core Threadripper PRO 9955WX. I used llama.cpp to measure the time spent reading new input (**prefill**) and the time spent writing the next answer (**decode**). Everything here is single-stream.
+
+**Qwen:** A third GPU raised raw generation from **42.61 to 52.62 tokens/s** early in a frozen conversation. At 261,873 input tokens the gain was **19.49 to 20.99**. A separate, placement-matched DFlash2 experiment delivered **1.82–1.92×** pooled decode throughput and shortened the complete replay by **17.7–18.7%**.
+
+**DeepSeek:** The same cold **261,872-token** input took **25:23** on the original recipe, **13:42** after optimizing prefill, and **13:12** on the final recipe. The latter recovered generation speed as well. On four archived tool turns, the estimated time saved by the final change at equal output lengths was **5.1 seconds**. How the application uses the engine matters.
+
+## Qwen · what a third card and a drafter each bought
+
+I used **Qwen3.8-Flash-Next UD-Q4_K_XL**. In the hardware comparison the two-card arm used one Founders Edition and an INNO3D at 350 W each. The three-card arm used the INNO and both FEs at 250 W each, with roughly 21.1 GiB more target weights in VRAM. Card count, placement and power changed together. The measured gain applies to these configurations. [Hardware evidence](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/docs/third-rtx-3090.md#what-the-capacity-bought-in-llamacpp)
+
+For the **drafter** comparison I held all three cards at 250 W and gave the raw control the same target-weight placement as DFlash2, including CPU expert weights in block 11. DFlash2 proposes tokens which the target model checks together. Its benefit depends on how many proposals survive verification.
+
+![Qwen decode against input depth and elapsed minutes for a placement-matched raw control and two depth-five DFlash2 runs.](figures/qwen-decode.png)
+
+| Three-card trial | Pooled decode, fixed probes | Entire replay, including load | Strict vision check |
+|---|---:|---:|---|
+| Raw control | 31.1 t/s | 13:07 | Pass |
+| DFlash2 depth 5, first run | 59.8 t/s | 10:40 | Pass |
+| DFlash2 depth 5, repeat | 56.7 t/s | 10:48 | Pass |
+| DFlash2 depth 6 | 57.9 t/s | 10:46 | Pass |
+| DFlash2 depth 7 | 59.5 t/s | 10:42 | Failed requested structure |
+
+At the boundary the two depth-five runs generated at **40.24 and 28.24 t/s** on the same request. Near 166K they both exceeded 64 t/s. The repeated-list probes favored speculation, and the sampler was unseeded. Depth seven named the correct shapes in order but returned objects where the caller requested strings. I kept depth five. The December production profile has two additional host tensor overrides relative to this November benchmark. [November requests](data/qwen-requests.csv) · [December recipe](recipes/qwen-original.json)
+
+## DeepSeek · two changes for two different bottlenecks
+
+I kept **DeepSeek-V4.1-Flash-1017 UD-IQ1_M**, the BF16 vision projector, Q8_0 K/V caches and the Q8_0 DSpark drafter at depth three throughout. The five target shards total approximately 233.2 GiB, including the SSD-backed lookup table. The 72 GiB on the GPUs is distributed across three devices. Expert weights also reside in system RAM.
+
+| Recipe | Target batch / microbatch | Layer split | Cold prefill | Cold read time | Decode after cold read | Pooled decode on growing history |
+|---|---:|---:|---:|---:|---:|---:|
+| Original | 1,024 / 512 | 10/10/21 | 171.9 t/s | 25:23 | 30.8 t/s | 32.2 t/s |
+| Prefill optimized | 2,048 / 2,048 | 10/9/22 | 318.6 t/s | 13:42 | 30.7 t/s | 29.8 t/s |
+| Performance Lab | 2,304 / 2,304 | 10/10/21 | 330.6 t/s | 13:12 | 32.5 t/s | 34.6 t/s |
+
+**The first change made room to read.** At fixed placement and logical batch 1,024, raising the physical microbatch from 512 to 1,024 cut a cold 131,302-token read from **698 to 474 seconds**. For the 2,048 recipe I moved the routed expert down-projection tensors in two additional blocks (15 and 22) to host RAM and rebalanced the layers. The three GPUs held **2.44 GiB fewer target weights** and reserved **4.47 GiB more target compute buffers** in total. A larger batch needs space to work. [Isolated microbatch test](data/deepseek-microbatch.csv) · [Placement records](data/deepseek-placement.csv)
+
+**The second change made more of generation run efficiently.** I redistributed the target layers, changed which expert projections stayed in host memory, and added a **1,536 MiB** cache shared across the GPUs for frequently used routed experts. After it fills, the CPU-share setting is **0.95** for misses. Hits can use the GPU. The five growing requests pooled **317.0 → 327.6 t/s prefill** and **29.8 → 34.6 t/s decode** between Prefill optimized and Performance Lab. These changes were qualified together. [Runtime cache behavior](https://github.com/ggml-org/llama.cpp/blob/v1.1.1/docs/moe-cache.md) · [Full timing extract](data/deepseek-window.csv)
+
+![Fresh prefill and decode rates for the three DeepSeek recipes over five growing inputs from 8,192 to 261,872 tokens.](figures/deepseek-window.png)
+
+**Why qualification changed my choice.** A promising 2,560-microbatch candidate crossed the experiment’s 512 MiB per-card headroom floor near 248K, reaching 499 MiB. A 2,432 candidate stayed above the floor but omitted the requested shape descriptions on the cold 261,627-token image test. The selected 2,304 recipe answered correctly and reached sampled minima of **825 / 1,039 / 815 MiB** in CUDA device order. Those are three observed outcomes. A single image response cannot establish how batch size affects general model quality. [Qualification records](data/deepseek-qualification.csv)
+
+## What I would run
+
+- **Qwen Original** for fast iteration. The December production control read a cold 261,872-token input at 554.8 t/s and generated at 73.5 t/s on a highly predictable 128-token continuation. All 105 draft proposals were accepted. An archived 49,493-token tool request accepted 224 of 290 proposals and generated at 64.4 t/s. Workload and acceptance belong beside the headline rate. [December timings](data/qwen-december.csv)
+- **DeepSeek Performance Lab** for a long, single-user session on this machine. In a separate cache-only experiment, 1.75 GiB improved pooled growing decode to 36.4 t/s, yet the four-turn equal-output estimate was 171.3 seconds versus 170.7 at 1.50 GiB. The 2.00 GiB cache left 0.47 decimal GB free on the slot-1 card at its lowest sample. I kept 1.50 GiB. [Cache trials](data/deepseek-cache-trials.csv)
+- **For another workstation**, begin with a cold read, a cached extension, a fixed-output decode and a real tool or vision turn. Repeat at the longest context you intend to use. Record fresh tokens, accepted drafts, wall time and the lowest free memory on each card.
+
+## Reproduce the analysis or inspect a recipe
+
+```sh
+python3 analyze.py
+python3 serve.py deepseek-performance --print
+```
+
+The first command checks 221 request timings against paired entries from 17 native server logs and recomputes the headline rates. It needs only Python 3 and the included CSVs. [Native timing lines](data/native-timings.csv) The second prints the launch arguments without loading a model. [Methods, units, model files and launch instructions](METHODS.md) · [Six recorded configurations](recipes) · [Underlying measurements](data)

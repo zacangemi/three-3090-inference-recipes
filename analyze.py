@@ -1,0 +1,103 @@
+"""Recalculate reported rates from measured token counts and engine milliseconds."""
+from collections import defaultdict
+import csv
+import re
+from pathlib import Path
+from statistics import mean
+
+ROOT = Path(__file__).resolve().parent
+
+
+def read(name):
+    with (ROOT / 'data' / name).open(newline='') as stream:
+        return list(csv.DictReader(stream))
+
+
+def prefill(rows):
+    return 1000 * sum(int(r['fresh_tokens']) for r in rows) / sum(float(r['prefill_ms']) for r in rows)
+
+
+def decode(rows):
+    # The first output token is sampled from the prompt pass in these two builds.
+    return 1000 * sum(int(r['output_tokens']) - 1 for r in rows) / sum(float(r['decode_ms']) for r in rows)
+
+
+def subset(rows, run):
+    return [r for r in rows if r['run'] == run]
+
+
+def qwen_bands(rows):
+    groups = defaultdict(list)
+    for r in rows:
+        case = r['case']
+        if '-speed-' in case:
+            groups[case.split('-')[2]].append(r)
+        elif 'boundary' in case:
+            groups['boundary'].append(r)
+    return [(mean(int(r['context_tokens']) for r in g), mean(decode([r]) for r in g))
+            for g in groups.values()]
+
+
+def check_matching(rows, runs, compare_cache=False):
+    arms = [{r['case']: r for r in subset(rows, name)} for name in runs]
+    assert arms[0] and all(arm.keys() == arms[0].keys() for arm in arms)
+    for case in arms[0]:
+        pair = [arm[case] for arm in arms]
+        assert len({r['request_sha256'] for r in pair}) == 1, case
+        if compare_cache:
+            assert len({(r['context_tokens'], r['cached_tokens'], r['fresh_tokens']) for r in pair}) == 1
+
+
+def main():
+    qwen = read('qwen-requests.csv')
+    ds = read('deepseek-window.csv')
+    turns = read('deepseek-turns.csv')
+    entries = {(r['server_log_sha256'], r['line_number']): r['entry'] for r in read('native-timings.csv')}
+    timing = re.compile(r'\| task +(\d+) \| +(prompt eval|eval) time += +([\d.]+) ms / +(\d+) tokens')
+    checked = 0
+    for group in [qwen, ds, turns, read('qwen-december.csv'), read('deepseek-microbatch.csv')]:
+        for r in group:
+            assert int(r['context_tokens']) == int(r['cached_tokens']) + int(r['fresh_tokens'])
+            assert int(r['prefill_line']) < int(r['decode_line'])
+            task_ids = []
+            for phase, label, tokens in [('prefill', 'prompt eval', 'fresh_tokens'), ('decode', 'eval', 'output_tokens')]:
+                entry = entries[r['server_log_sha256'], r[phase + '_line']]
+                match = timing.search(entry)
+                assert match and match[2] == label and int(match[4]) == int(r[tokens]), entry
+                assert abs(float(match[3]) - float(r[phase + '_ms'])) <= 0.011, entry
+                task_ids.append(match[1])
+            assert task_ids[0] == task_ids[1]
+            checked += 1
+    print(f'Checked {checked} request timings against paired native server lines.')
+
+    trials = read('qwen-trials.csv')
+    check_matching(qwen, [r['run'] for r in trials], compare_cache=True)
+    print('Qwen matched placement: run / pooled fixed-probe decode t/s / entire trial seconds')
+    for t in trials:
+        fixed = [r for r in subset(qwen, t['run']) if 'vision' not in r['case']]
+        assert len(fixed) == 25 and sum(int(r['output_tokens']) for r in fixed) == 9471
+        print(f"{t['run']:12} {decode(fixed):6.2f} {float(t['elapsed_s']):8.2f}")
+
+    print('\nDeepSeek: cold seconds / cold prefill / cold decode / pooled growing prefill / growing decode (t/s)')
+    runs = ['original', 'prefill', 'performance']
+    check_matching(ds, runs)
+    for name in runs:
+        rows = subset(ds, name)
+        cold = [r for r in rows if r['case']=='cold-full']
+        growing = [r for r in rows if r['case'].startswith('step-')]
+        assert len(growing) == 5 and len(cold) == 1 and int(cold[0]['fresh_tokens']) == 261872
+        print(f"{name:12} {float(cold[0]['prefill_ms'])/1000:8.2f} {prefill(cold):8.2f} "
+              f"{decode(cold):7.2f} {prefill(growing):8.2f} {decode(growing):7.2f}")
+
+    check_matching(turns, ['prefill','performance'])
+    base = {r['case']: int(r['output_tokens'])-1 for r in subset(turns,'prefill')}
+    print('\nArchived turns: actual engine seconds / estimated seconds at baseline output lengths')
+    for name in ['prefill','performance']:
+        rows = subset(turns,name)
+        actual = sum(float(r['prefill_ms'])+float(r['decode_ms']) for r in rows)/1000
+        equal = sum(float(r['prefill_ms'])/1000 + base[r['case']]/decode([r]) for r in rows)
+        print(f'{name:12} {actual:8.2f} {equal:8.2f}')
+
+
+if __name__ == '__main__':
+    main()

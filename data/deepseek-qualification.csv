@@ -1,0 +1,4 @@
+candidate,min_cuda0_mib,min_cuda1_mib,min_cuda2_mib,cold_image_input,image_retrieval_pass,image_called_tool,qualification,result_sha256
+fixedwide2304_1536_0.95,825,1039,815,261627,True,False,selected,511ee5154e195dc5a9df9cdfc8f91338128b33cc0fa0a4ea517ab33438574bde
+fixedwide2432_1536_0.95,731,895,547,261627,False,True,image-answer-incomplete,c09f47950709aefa031f0c2221180e7f8ccd659bc70ff82e40cd5177dae1298c
+hybrid2560_1536_0.95,607,743,499,,,,below-headroom-floor,d7cf8a530404bd74bc1a07f61c556ed050e7b3967b4c40685bdc86a300c69b45

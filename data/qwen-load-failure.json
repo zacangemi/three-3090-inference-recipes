@@ -1,0 +1,6 @@
+{
+  "attempt": "initial three-card DFlash2 load",
+  "server_log_sha256": "73d15e366571bbd5a5314c6b7d0b71ecf37c5b843b47e271f51954064ec0c031",
+  "line": 420,
+  "engine_message": "ggml_backend_cuda_buffer_type_alloc_buffer: allocating 490.00 MiB on device 0: cudaMalloc failed: out of memory"
+}

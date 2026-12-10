@@ -1,0 +1,43 @@
+# Reproducing and interpreting the measurements
+
+## Workstation and recipes
+
+The system has one AMD Threadripper PRO 9955WX (16 cores, 32 hardware threads), eight 16 GB ECC DDR5 DIMMs running at 6000 MT/s and three 24 GiB RTX 3090s on direct PCIe 4.0 ×16 links. The full-context three-card tests used one inference slot, a 262,144-token context, Q8_0 keys and values, Flash Attention and a BF16 vision projector. Board power limits were 250 W per GPU in the three-card trials. Whole-system wall power was unmeasured. [Hardware commissioning](https://github.com/zacangemi/local-llm-infrastructure-v3)
+
+The three-card CUDA order in these manifests was slot 4 FE, slot 7 FE, then slot 1 INNO3D. Device ordinals depend on enumeration. The vision projector was on CUDA2. On Qwen the draft was on CUDA1. All quoted three-card headroom minima in MiB use that CUDA order. The cache follow-up explicitly labels the physical slot when it gives headroom in decimal GB.
+
+| Family | Target quant | Draft | Storage and build |
+|---|---|---|---|
+| Qwen3.8-Flash-Next | UD-Q4_K_XL, four GGUF shards, 172.2 GiB total | DFlash2 Q4_0, depth five, minimum probability 0.75 in the retained recipe | Final 95.4 GiB lookup shard on the Intel NVMe via a symlink. November comparison on build 2759, commit b1b770d90. December Original control on build 3377, commit 1579b0254. |
+| DeepSeek-V4.1-Flash-1017 | UD-IQ1_M, five shards, 233.2 GiB total | DSpark Q8_0, depth three, draft microbatch 128 | Final 103.0 GiB lookup shard on the Samsung NVMe. All three December recipes on build 3377, commit 1579b0254. |
+
+Shard totals describe files on disk, excluding the separate vision projector and drafter. Each target uses a lazy-read lookup tensor. Qwen's architecture calls its lookup PLE. The DeepSeek quant is a mixed low-bit build distributed under the IQ1_M name. Devices also allocate compute buffers, model state and runtime memory.
+
+Obtain the corresponding model shards and sidecars from the public model repositories. Keep all numbered shards discoverable together when the last shard lives on a different drive. The four December manifests explicitly preserve the measured tensor overrides and draft settings. The two November manifests preserve the placement-matched Qwen raw and depth-five configurations. The sampling differences between model families are part of the setup. [Qwen weights and projector](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF) · [Qwen Q4_0 draft](https://huggingface.co/nazeshinjite/Qwen3.8-Flash-Next-DFlash2-GGUF) · [DeepSeek weights, DSpark and projector](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF) · [December engine source](https://github.com/ggml-org/llama.cpp/tree/1579b0254)
+
+### Inspect or use a manifest
+
+1. Pick a JSON manifest under [recipes](recipes). Its first fields identify the engine commit and the three weight filenames. The November raw control uses no drafter.
+2. Arrange the devices in the intended order in your shell via `CUDA_VISIBLE_DEVICES`. The reference used 16 effective generation and prompt threads. Apply your own hardware operating settings separately.
+3. Inspect the command with `python3 serve.py qwen-original --print`. Use the measured CUDA build or a compatible one that supports this architecture and these flags.
+4. To start a local server, set `LLAMA_SERVER` to the compatible binary, `MODEL` to the first target shard, `VISION` to its projector, and `DRAFT` to its drafter. Run `python3 serve.py qwen-original` or substitute a DeepSeek manifest. It binds to loopback on port 8080 by default. Power limits and storage placement are external to the launcher.
+
+The manifests omit machine-specific file paths, aliases and historical ports. The launcher sets the measured thread counts explicitly. The archived invocations ran inference on the reference rig. Publication checks exercised argument generation and numerical analysis offline. Free VRAM depends on other GPU clients as well as the workload and build.
+
+## How the numbers were derived
+
+Each per-request timing row was checked against a pair of native `prompt eval time` and `eval time` entries for the same engine task. Printed log times round to hundredths of a millisecond. The extracts preserve the higher-resolution response timings, original log SHA-256 and line numbers. The public extract includes the paired native timing lines for all 221 requests from 17 server logs. [Native timing lines](data/native-timings.csv) Prompt text, generated content and private workload transcripts stay with the operator.
+
+- **Prefill (t/s)** = newly evaluated input tokens ÷ prompt evaluation seconds. Cached input is listed separately. A four-token suffix on a cached 261K prefix is a poor estimate of a cold full read.
+- **Decode (t/s)** = (output tokens − 1) ÷ measured generation seconds for each of these builds. The prompt pass supplies the first token. A pooled rate sums the numerators and durations separately.
+- **Qwen chart:** In November each arm ran 26 requests. Eight bands had three 384-token generation probes; the boundary had one 255-token response. A variable-output vision request contributed to whole-trial time. The upper chart uses the arithmetic mean of the three rates within each band and the mean actual input length. The lower chart shows each fixed probe at its own completion time, from the first request start. The table pools 9,446 timed generation intervals across 25 probes. Overall trial time includes startup and the vision request.
+- **Qwen controls:** The hardware comparison uses the two-card and three-card `two-raw` and `three-raw` arms. For speculation, the `raw` arm has the same expert placement as the DFlash runs. All five speculation arms match on request hashes and fresh/cached token counts. The first draft setup hit a 490 MiB CUDA allocation failure. The eventual depth-five trial and its raw control both had the additional block-11 host override. The two December-only placement changes in Qwen Original put the block-27 gate and block-43 down projection on the host. December cold controls produced 128 output tokens on a different task. [Startup evidence](data/qwen-load-failure.json)
+- **DeepSeek window:** A frozen conversation grew through 8,192, 50,000, 131,072, 196,608 and 261,872 input tokens. Each generated 256, leaving 16 positions at the last step. Separately each recipe read the entire 261,872 tokens cold, then a repeat exercised the hot prefix. Original's first attempted final extension reused all but four tokens. The retained extension comes from a fresh process primed with 196,608 tokens. Its four-fresh-token result is labeled hot. Request bytes match between recipes. Differences in cache checkpoints and generated text change actual work.
+- **Four archived tool turns:** Both recipes replayed the same four input hashes, without executing the tool calls. The actual times use the observed output lengths. The equal-output estimate adds each candidate's actual prompt time to its decode time scaled to the baseline's timed output-token count for that request. This compares engine work; project timers would also include tools, verification, waiting and different model decisions.
+- **Two cache comparisons:** The 2.8% estimate uses Prefill optimized as baseline. The later 1.50/1.75/2.00 GiB study uses a different 1.50 GiB Performance Lab pass and its output lengths as baseline. At the exact 262,144-token budget, both larger-cache runs signaled capacity truncation. The 1.75 GiB run produced all 256 requested tokens while the 2.00 GiB run produced 255. Both failed the strict no-truncation condition. Their growing runs ended 16 positions short of capacity. The 512 MiB headroom floor was a screening choice in the earlier campaign. It is distinct from a CUDA allocation failure.
+
+## What a reader can repeat
+
+Run `python3 analyze.py` to check request identities and token accounting and recalculate pooled rates, cold times and normalized replay times. Run `python3 plot.py` with Matplotlib available to regenerate both figures. CSV times ending in `_ms` are milliseconds and `_s` are seconds. The logs span November 18–19 and December 4–7, 2026. “262K” denotes the decimal-rounded slot size of 262,144 throughout.
+
+The public extracts reproduce the calculations. Exact private agent inputs and output-by-output behavioral replay are outside the public package. Each deep cold measurement is one run per recipe. Qwen's two depth-five runs expose output-dependent variation, and the terminal boundary is one probe per arm. These data answer how the recipes behaved here. They do not establish a general model-quality ranking or a project-duration guarantee.
