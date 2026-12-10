@@ -37,19 +37,23 @@ For the **drafter** comparison I held all three cards at 250 W and gave the raw 
 
 ![Qwen decode against input depth and elapsed minutes for a placement-matched raw control and two depth-five DFlash2 runs.](figures/qwen-decode.png)
 
-| Three-card trial | Pooled decode, fixed probes | Entire replay, including load | Strict vision check |
-|---|---:|---:|---|
-| Raw control | 31.1 t/s | 13:07 | Pass |
-| DFlash2 depth 5, first run | 59.8 t/s | 10:40 | Pass |
-| DFlash2 depth 5, repeat | 56.7 t/s | 10:48 | Pass |
-| DFlash2 depth 6 | 57.9 t/s | 10:46 | Pass |
-| DFlash2 depth 7 | 59.5 t/s | 10:42 | Failed requested structure |
+### Choosing a Qwen draft depth
 
-At the boundary the two depth-five runs generated at **40.24 and 28.24 t/s** on the same request. Near 166K they both exceeded 64 t/s. The repeated-list probes favored speculation, and the sampler was unseeded. Depth seven named the correct shapes in order but returned objects where the caller requested strings. I kept depth five. The December production profile has two additional host tensor overrides relative to this November benchmark. [November requests](data/qwen-requests.csv) · [December recipe](recipes/qwen-original.json)
+Draft depth is the maximum number of tokens the drafter can propose in one round. The target can accept fewer. I used the Q4_0 DFlash2 drafter and kept its probability cutoff at 0.75. In the November sweep, only the maximum depth changed between 5, 6 and 7. Each decode rate pools the 25 fixed-output probes. Acceptance and elapsed time cover all 26 requests, including the vision check. [November launch settings](recipes/qwen-november-d5.json) · [DFlash2 model card](https://huggingface.co/nazeshinjite/Qwen3.8-Flash-Next-DFlash2-GGUF)
+
+| Three-card trial | Pooled decode | Draft tokens accepted | Entire replay, including load | Strict vision check |
+|---|---:|---:|---:|---|
+| Raw control | 31.1 t/s | — | 13:07 | Pass |
+| DFlash2 depth 5, first run | 59.8 t/s | 6,773 / 7,691 (88.1%) | 10:40 | Pass |
+| DFlash2 depth 5, repeat | 56.7 t/s | 6,598 / 7,586 (87.0%) | 10:48 | Pass |
+| DFlash2 depth 6 | 57.9 t/s | 6,726 / 7,951 (84.6%) | 10:46 | Pass |
+| DFlash2 depth 7 | 59.5 t/s | 6,832 / 8,239 (82.9%) | 10:42 | Failed requested structure |
+
+Depth seven got the most proposals accepted. Its entire replay still finished between the two depth-five times. At the boundary the two depth-five runs generated at **40.24 and 28.24 t/s** on the same request. Near 166K they both exceeded 64 t/s. The repeated-list probes favored speculation, and the sampler was unseeded. Depth seven named the correct shapes in order but returned objects where the caller requested strings. Depth five passed twice, so I kept it. DFlash2 depths 1–4 are unmeasured here. The December production recipe uses a newer engine and moves two additional expert tensors to host RAM. A sweep on that recipe needs its own depth-five control. [November requests](data/qwen-requests.csv) · [Replay times and checks](data/qwen-trials.csv) · [December recipe](recipes/qwen-original.json)
 
 ## DeepSeek · two changes for two different bottlenecks
 
-I kept **DeepSeek-V4.1-Flash-1017 UD-IQ1_M**, the BF16 vision projector, Q8_0 K/V caches and the Q8_0 DSpark drafter at depth three throughout. The five target shards total approximately 233.2 GiB, including the SSD-backed lookup table. The 72 GiB on the GPUs is distributed across three devices. Expert weights also reside in system RAM.
+I kept **DeepSeek-V4.1-Flash-1017 UD-IQ1_M**, the BF16 vision projector, Q8_0 K/V caches and the Q8_0 DSpark drafter at depth three across the three December recipes. The five target shards total approximately 233.2 GiB, including the SSD-backed lookup table. The 72 GiB on the GPUs is distributed across three devices. Expert weights also reside in system RAM.
 
 | Recipe | Target batch / microbatch | Layer split | Cold prefill | Cold read time | Decode after cold read | Pooled decode on growing history |
 |---|---:|---:|---:|---:|---:|---:|
@@ -64,6 +68,22 @@ I kept **DeepSeek-V4.1-Flash-1017 UD-IQ1_M**, the BF16 vision projector, Q8_0 K/
 ![Fresh prefill and decode rates for the three DeepSeek recipes over five growing inputs from 8,192 to 261,872 tokens.](figures/deepseek-window.png)
 
 **Why qualification changed my choice.** A promising 2,560-microbatch candidate crossed the experiment’s 512 MiB per-card headroom floor near 248K, reaching 499 MiB. A 2,432 candidate stayed above the floor but omitted the requested shape descriptions on the cold 261,627-token image test. The selected 2,304 recipe answered correctly and reached sampled minima of **825 / 1,039 / 815 MiB** in CUDA device order. Those are three observed outcomes. A single image response cannot establish how batch size affects general model quality. [Qualification records](data/deepseek-qualification.csv)
+
+### Why I kept DeepSeek’s DSpark at depth three
+
+Unsloth extracted the three-stage DSpark block drafter from DeepSeek’s checkpoint and recommends the Q8_0 file. Its llama.cpp recipe uses `--spec-type draft-dspark --spec-draft-n-max 3`. The block was trained for up to five token positions. Three was fastest in Unsloth’s tests. [Unsloth’s drafter guide](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/blob/main/dspark/README.md#notes)
+
+In November I replayed the same three archived requests at each setting. Their input lengths were 10,352, 18,723 and 30,579 tokens. Elapsed time sums the three client requests, including prefill and decode, after the server was ready.
+
+| DSpark setting | Pooled decode | Three requests elapsed |
+|---|---:|---:|
+| Off | 26.53 t/s | 212.16 s |
+| Depth 2 | 29.57 t/s | 209.10 s |
+| Depth 3 | 29.07 t/s | 209.05 s |
+| Depth 3, repeat | 28.64 t/s | 209.86 s |
+| Depth 5 | 25.20 t/s | 212.99 s |
+
+Depth two decoded fastest in this sample. It finished within **0.05 seconds** of the first depth-three pass and within the variation between the two depth-three runs. Depth five took longer. I kept three and spent the full-window tests on the costliest part of the job, reading a long prompt cold. Depths one and four and a full-window comparison across draft depths remain open. [Per-request measurements](data/deepseek-draft-depth.csv) · [Timing method](METHODS.md#how-the-numbers-were-derived)
 
 ## What happened over hours of real work
 
@@ -84,4 +104,4 @@ python3 analyze.py
 python3 serve.py deepseek-performance --print
 ```
 
-The first command checks 299 request timings against paired entries from 20 native server logs and recomputes the headline rates. It needs only Python 3 and the included CSVs. [Native timing lines](data/native-timings.csv) The second prints the launch arguments without loading a model. [Methods, units, model files and launch instructions](METHODS.md) · [Six recorded configurations](recipes) · [Underlying measurements](data)
+The first command checks 314 request timings against paired entries from 25 native server logs and recomputes the headline rates. It needs only Python 3 and the included CSVs. [Native timing lines](data/native-timings.csv) The second prints the launch arguments without loading a model. [Methods, units, model files and launch instructions](METHODS.md) · [Six recorded configurations](recipes) · [Underlying measurements](data)

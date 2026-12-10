@@ -98,10 +98,11 @@ def main():
     qwen = read('qwen-requests.csv')
     ds = read('deepseek-window.csv')
     turns = read('deepseek-turns.csv')
+    depths = read('deepseek-draft-depth.csv')
     entries = {(r['server_log_sha256'], r['line_number']): r['entry'] for r in read('native-timings.csv')}
     timing = re.compile(r'\| task +(\d+) \| +(prompt eval|eval) time += +([\d.]+) ms / +(\d+) tokens')
     checked = 0
-    for group in [qwen, ds, turns, read('qwen-december.csv'), read('deepseek-microbatch.csv')]:
+    for group in [qwen, ds, turns, depths, read('qwen-december.csv'), read('deepseek-microbatch.csv')]:
         for r in group:
             assert int(r['context_tokens']) == int(r['cached_tokens']) + int(r['fresh_tokens'])
             assert int(r['prefill_line']) < int(r['decode_line'])
@@ -120,11 +121,24 @@ def main():
 
     trials = read('qwen-trials.csv')
     check_matching(qwen, [r['run'] for r in trials], compare_cache=True)
-    print('Qwen matched placement: run / pooled fixed-probe decode t/s / entire trial seconds')
+    print('Qwen matched placement: run / pooled fixed-probe decode t/s / entire trial seconds / accepted of proposed (all requests)')
     for t in trials:
-        fixed = [r for r in subset(qwen, t['run']) if 'vision' not in r['case']]
+        rows = subset(qwen, t['run'])
+        fixed = [r for r in rows if 'vision' not in r['case']]
         assert len(fixed) == 25 and sum(int(r['output_tokens']) for r in fixed) == 9471
-        print(f"{t['run']:12} {decode(fixed):6.2f} {float(t['elapsed_s']):8.2f}")
+        accepted = sum(int(r['accepted'] or 0) for r in rows)
+        proposed = sum(int(r['proposed'] or 0) for r in rows)
+        acceptance = f'{accepted}/{proposed} ({100 * accepted / proposed:.1f}%)' if proposed else 'off'
+        print(f"{t['run']:12} {decode(fixed):6.2f} {float(t['elapsed_s']):8.2f}   {acceptance}")
+
+    depth_runs = ['off', 'depth-2', 'depth-3', 'depth-3-repeat', 'depth-5']
+    check_matching(depths, depth_runs, compare_cache=True)
+    print('\nDeepSeek November draft depth / pooled decode t/s / summed client request seconds')
+    for name in depth_runs:
+        rows = subset(depths, name)
+        assert [int(r['output_tokens']) for r in rows] == [151, 256, 256]
+        wall_s = sum(float(r['request_wall_s']) for r in rows)
+        print(f'{name:15} {decode(rows):6.2f} {wall_s:8.2f}')
 
     print('\nDeepSeek: cold seconds / cold prefill / cold decode / pooled growing prefill / growing decode (t/s)')
     runs = ['original', 'prefill', 'performance']
