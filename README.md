@@ -10,6 +10,23 @@ I wanted a coding model to keep answering quickly after it had read a large proj
 
 I used **Qwen3.8-Flash-Next UD-Q4_K_XL**. In the hardware comparison the two-card arm used one Founders Edition and an INNO3D at 350 W each. The three-card arm used the INNO and both FEs at 250 W each, with roughly 21.1 GiB more target weights in VRAM. Card count, placement and power changed together. The measured gain applies to these configurations. [Hardware evidence](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/docs/third-rtx-3090.md#what-the-capacity-bought-in-llamacpp)
 
+### What did a 250 W cap cost in decode?
+
+I set a 250 W board-power limit on each 3090 to keep the workstation within my electrical budget. Three cards at 250 W have a combined GPU allowance of **750 W**, down from **1,050 W** at 350 W each. The runs recorded GPU board power. Whole-system draw at the outlet was unmeasured.
+
+With the same three cards, the same placement and speculative decoding off, I replayed the same 26 Qwen requests once at each cap. The table reports generation in tokens/s. The early column averages three probes at 4,382–5,281 input tokens. The boundary column is one probe at 261,873 tokens. The pooled column covers all 25 fixed-length generation probes.
+
+| Cap per GPU | Early decode | Boundary decode | Pooled decode | Pooled change vs 350 W |
+|---:|---:|---:|---:|---:|
+| 250 W | 52.62 | 20.99 | 31.371 | −0.04% |
+| 275 W | 52.84 | 21.05 | 31.390 | +0.02% |
+| 300 W | 52.89 | 21.04 | 31.364 | −0.07% |
+| 350 W | 53.06 | 21.02 | 31.385 | Reference |
+
+At 350 W per card, median draw during generation was **201 W on the INNO, 192 W on the upper Founders Edition and 163 W on the lower FE**. Raising the limit left typical decode draw well below even the lowest setting. The difference was larger while reading input. Pooled fresh prefill on those same probes went from **592.6 t/s at 250 W to 619.6 at 350 W**. With one replay per cap, the tiny reversals in decode give little reason to prefer 275 or 300 W for speed. I kept 250 W. The DFlash2 and DeepSeek results elsewhere in this study were measured at 250 W per card. [Per-request engine timings](data/qwen-requests.csv) · [Cap readbacks and decode power](data/qwen-power-caps.csv) · [All nine depths](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/data/third-3090-power-sweep.csv)
+
+### What did DFlash2 buy at 250 W?
+
 For the **drafter** comparison I held all three cards at 250 W and gave the raw control the same target-weight placement as DFlash2, including CPU expert weights in block 11. DFlash2 proposes tokens which the target model checks together. Its benefit depends on how many proposals survive verification.
 
 ![Qwen decode against input depth and elapsed minutes for a placement-matched raw control and two depth-five DFlash2 runs.](figures/qwen-decode.png)
@@ -61,4 +78,4 @@ python3 analyze.py
 python3 serve.py deepseek-performance --print
 ```
 
-The first command checks 221 request timings against paired entries from 17 native server logs and recomputes the headline rates. It needs only Python 3 and the included CSVs. [Native timing lines](data/native-timings.csv) The second prints the launch arguments without loading a model. [Methods, units, model files and launch instructions](METHODS.md) · [Six recorded configurations](recipes) · [Underlying measurements](data)
+The first command checks 299 request timings against paired entries from 20 native server logs and recomputes the headline rates. It needs only Python 3 and the included CSVs. [Native timing lines](data/native-timings.csv) The second prints the launch arguments without loading a model. [Methods, units, model files and launch instructions](METHODS.md) · [Six recorded configurations](recipes) · [Underlying measurements](data)

@@ -1,0 +1,5 @@
+run,cap_w_per_gpu,cap_readback_samples_per_gpu,decode_samples_per_gpu,inno_slot1_decode_median_w,upper_fe_slot4_decode_median_w,lower_fe_slot7_decode_median_w,strict_vision_pass,telemetry_sha256
+three-raw,250,360,146,199.17,189.345,161.825,True,57bfd00c77a2799ad173a21830b3f619f5334b579d1749e62f5fb0b3139d0477
+three-raw-275w,275,354,144,200.845,189.405,163.115,True,80baf32841e5cfaac32350db873832b20b31432ef95ed16e4e14692c395060e2
+three-raw-300w,300,353,147,199.37,190.21,163.08,False,323844e675e9a32297f6cf35605be4a21621dcf27946f44e32ba04c1d6679c2c
+three-raw-350w,350,351,147,201.46,191.7,162.62,False,928e64c052ccbbff8137ba6ad2b53191c27fe6a85b949bf4930cce87d530accc

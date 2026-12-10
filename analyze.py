@@ -57,6 +57,28 @@ def check_matching(rows, runs, compare_cache=False):
             assert len({(r['context_tokens'], r['cached_tokens'], r['fresh_tokens']) for r in pair}) == 1
 
 
+def report_power_caps(qwen):
+    caps = read('qwen-power-caps.csv')
+    assert [int(c['cap_w_per_gpu']) for c in caps] == [250, 275, 300, 350]
+    check_matching(qwen, [c['run'] for c in caps], compare_cache=True)
+    measured = []
+    for cap in caps:
+        rows = subset(qwen, cap['run'])
+        fixed = [r for r in rows if 'vision' not in r['case']]
+        assert len(rows) == 26 and len(fixed) == 25
+        assert sorted(int(r['output_tokens']) for r in fixed) == [255] + [384] * 24
+        early = [r for r in fixed if '-speed-4096-' in r['case']]
+        boundary = [r for r in fixed if 'boundary' in r['case']]
+        assert len(early) == 3 and len(boundary) == 1 and int(boundary[0]['context_tokens']) == 261873
+        measured.append((cap['cap_w_per_gpu'], mean(decode([r]) for r in early),
+                         decode(boundary), decode(fixed), prefill(fixed)))
+    reference = measured[-1][3]
+    print('\nQwen board cap per GPU / early decode / boundary decode / pooled decode / vs 350 W / pooled prefill')
+    for cap, early, boundary, pooled, prompt in measured:
+        change = 100 * (pooled / reference - 1)
+        print(f'{cap} W   {early:6.2f}   {boundary:6.2f}   {pooled:6.3f}   {change:+.2f}%   {prompt:6.1f}')
+
+
 def main():
     qwen = read('qwen-requests.csv')
     ds = read('deepseek-window.csv')
@@ -78,6 +100,8 @@ def main():
             assert task_ids[0] == task_ids[1]
             checked += 1
     print(f'Checked {checked} request timings against paired native server lines.')
+
+    report_power_caps(qwen)
 
     trials = read('qwen-trials.csv')
     check_matching(qwen, [r['run'] for r in trials], compare_cache=True)
