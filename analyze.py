@@ -38,6 +38,15 @@ def qwen_bands(rows):
             for g in groups.values()]
 
 
+def session_hours(rows, session):
+    groups = defaultdict(list)
+    for row in rows:
+        if row['session'] == session:
+            hour = int(float(row['completed_s']) // 3600) + 1
+            groups[hour].append(row)
+    return [(hour, len(group), decode(group)) for hour, group in sorted(groups.items())]
+
+
 def check_matching(rows, runs, compare_cache=False):
     arms = [{r['case']: r for r in subset(rows, name)} for name in runs]
     assert arms[0] and all(arm.keys() == arms[0].keys() for arm in arms)
@@ -97,6 +106,13 @@ def main():
         actual = sum(float(r['prefill_ms'])+float(r['decode_ms']) for r in rows)/1000
         equal = sum(float(r['prefill_ms'])/1000 + base[r['case']]/decode([r]) for r in rows)
         print(f'{name:12} {actual:8.2f} {equal:8.2f}')
+
+    sessions = read('production-sessions.csv')
+    print('\nHourly pooled decode in two separate production sessions (t/s)')
+    for name in ['Qwen', 'DeepSeek']:
+        bins = session_hours(sessions, name)
+        print(f"{name:12} {sum(n for _, n, _ in bins)} requests   " +
+              ' / '.join(f'{rate:.2f}' for _, _, rate in bins))
 
 
 if __name__ == '__main__':

@@ -42,6 +42,12 @@ I kept **DeepSeek-V4.1-Flash-1017 UD-IQ1_M**, the BF16 vision projector, Q8_0 K/
 
 **Why qualification changed my choice.** A promising 2,560-microbatch candidate crossed the experiment’s 512 MiB per-card headroom floor near 248K, reaching 499 MiB. A 2,432 candidate stayed above the floor but omitted the requested shape descriptions on the cold 261,627-token image test. The selected 2,304 recipe answered correctly and reached sampled minima of **825 / 1,039 / 815 MiB** in CUDA device order. Those are three observed outcomes. A single image response cannot establish how batch size affects general model quality. [Qualification records](data/deepseek-qualification.csv)
 
+## What happened over hours of real work
+
+I also grouped every completed native request from two earlier project runs by hour. Qwen completed 431 requests over about 5h 51m. Its hourly pooled decode stayed between **48.35 and 52.83 t/s**. DeepSeek Original completed 374 requests over about 9h 49m, with hourly pooled decode from **23.66 to 29.45 t/s**. Neither session showed a steady hourly decline. This helps explain why the controlled context curve and the speed a user experiences over an afternoon can look different. Both ran on llama.cpp build 3156, before the December tuning comparison. The sessions followed different paths through the work. [Per-request engine measurements](data/production-sessions.csv)
+
+![Pooled generation rate by hour. Qwen spans six hourly bins around 50 tokens per second. DeepSeek spans ten bins between roughly 24 and 29 tokens per second.](figures/production-decode.png)
+
 ## What I would run
 
 - **Qwen Original** for fast iteration. The December production control read a cold 261,872-token input at 554.8 t/s and generated at 73.5 t/s on a highly predictable 128-token continuation. All 105 draft proposals were accepted. An archived 49,493-token tool request accepted 224 of 290 proposals and generated at 64.4 t/s. Workload and acceptance belong beside the headline rate. [December timings](data/qwen-december.csv)

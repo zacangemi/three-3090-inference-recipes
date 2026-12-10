@@ -3,7 +3,7 @@ import matplotlib
 matplotlib.use('Agg')
 from matplotlib import pyplot as plt
 from matplotlib.ticker import FuncFormatter, MultipleLocator
-from analyze import ROOT, decode, prefill, qwen_bands, read, subset
+from analyze import ROOT, decode, prefill, qwen_bands, read, session_hours, subset
 
 plt.rcParams.update({'font.family':'DejaVu Sans','font.size':11,'axes.labelcolor':'#283b41',
                      'text.color':'#192b32','xtick.color':'#445960','ytick.color':'#445960',
@@ -62,5 +62,22 @@ def main():
     b.set_ylabel('Decode (tokens/s)');b.set_ylim(0,42)
     for ax in (a,b):depth(ax)
     save(fig,a,'deepseek-window.png','Prefill counts only newly evaluated tokens. The last extension reuses part of the prompt.\nThe separate fully cold 261,872-token test is reported in the results table.')
+    fig, ax = plt.subplots(figsize=(8.4, 4.7))
+    fig.subplots_adjust(left=.12, right=.97, top=.69, bottom=.26)
+    fig.text(.08,.91,'Decode over hours of actual project work',fontsize=20,fontweight='bold')
+    fig.text(.08,.83,'Two separate single-user runs on the same machine, before DeepSeek tuning',fontsize=11)
+    sessions = read('production-sessions.csv')
+    for family, color, marker in [('Qwen',teal,'o'), ('DeepSeek',gray,'s')]:
+        bins = session_hours(sessions, family)
+        ax.plot([h for h, _, _ in bins], [rate for _, _, rate in bins], color=color, marker=marker,
+                label=family, linewidth=2)
+    ax.set(xlabel='Hour of the session', ylabel='Pooled decode (tokens/s)', ylim=(0,60), xticks=range(1,11))
+    ax.set_axisbelow(True)
+    ax.grid(axis='y',color='#dce5e5',linewidth=.8)
+    ax.legend(loc='lower right', frameon=False, ncol=2)
+    fig.text(.08,.065,'Each point pools completed requests in that hour. Each final bin is a partial hour.\nOutput content, context and cache reuse varied during these sessions.',fontsize=9,color='#425760')
+    fig.savefig(ROOT/'figures'/'production-decode.png',dpi=170)
+    plt.close(fig)
+
 if __name__ == '__main__':
     main()
