@@ -6,9 +6,11 @@ I wanted a coding model to keep answering quickly after it had read a large proj
 
 **DeepSeek:** The same cold **261,872-token** input took **25:23** on the original recipe, **13:42** after optimizing prefill, and **13:12** on the final recipe. The latter recovered generation speed as well. On four archived tool turns, the estimated time saved by the final change at equal output lengths was **5.1 seconds**. How the application uses the engine matters.
 
+[Read the published blog post](https://blog.zacharycangemi.com/2026/12/11/what-im-aiing-with-3-rtx-3090s/) · [Methods and launch instructions](METHODS.md) · [Six recorded configurations](recipes) · [Underlying measurements](data)
+
 ## Qwen · what a third card and a drafter each bought
 
-I used **Qwen3.8-Flash-Next UD-Q4_K_XL**. In the hardware comparison the two-card arm used one Founders Edition and an INNO3D at 350 W each. The three-card arm used the INNO and both FEs at 250 W each, with roughly 21.1 GiB more target weights in VRAM. Card count, placement and power changed together. The measured gain applies to these configurations. [Hardware evidence](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/docs/third-rtx-3090.md#what-the-capacity-bought-in-llamacpp)
+I used **Qwen3.8-Flash-Next UD-Q4_K_XL** with the 95.4 GiB BF16 lookup table. The default download ships a smaller table. [Which table to download](METHODS.md#workstation-and-recipes) In the hardware comparison the two-card arm used one Founders Edition and an INNO3D at 350 W each. The three-card arm used the INNO and both FEs at 250 W each, with roughly 21.1 GiB more target weights in VRAM. Card count, placement and power changed together. The measured gain applies to these configurations. [Hardware evidence](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/docs/third-rtx-3090.md#what-the-capacity-bought-in-llamacpp)
 
 ### What did a 250 W cap cost in decode?
 
@@ -29,7 +31,7 @@ At 350 W per card, median draw during generation was **201 W on the INNO, 192 W 
 
 ![Fresh prefill loss versus 350 W. At 250, 275, 300 and 350 W per GPU the losses were 4.35%, 1.88%, 0.90% and 0%.](figures/qwen-power-prefill.png)
 
-On the same 25 probes, reading 247,904 fresh tokens pooled **592.6 t/s at 250 W and 619.6 at 350 W**, a **4.35% loss** at the lower cap. Single-stream decode often spends much of each step moving weights and cached state. Prefill processes many input tokens together, giving the GPU more arithmetic to do per byte read. The measured power response fits that explanation. Pinpointing the limiting operation on this CPU/GPU split would require a kernel profile. I kept 250 W for daily use. The DFlash2 and DeepSeek results here were measured at that setting. [NVIDIA’s inference guide](https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/) · [Per-request engine timings](data/qwen-requests.csv) · [Cap readbacks and decode power](data/qwen-power-caps.csv) · [All nine depths](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/data/third-3090-power-sweep.csv)
+On the same 25 probes, reading 247,904 fresh tokens pooled **592.6 t/s at 250 W and 619.6 at 350 W**, a **4.35% loss** at the lower cap. Single-stream decode often spends much of each step moving weights and cached state. Prefill processes many input tokens together, giving the GPU more arithmetic to do per byte read. The measured power response fits that explanation. Pinpointing the limiting operation on this CPU/GPU split would require a kernel profile. I kept 250 W for daily use. The DFlash2 and DeepSeek results here were measured at that setting. [NVIDIA’s inference guide](https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/) · [Per-request engine timings](data/qwen-requests.csv) · [Cap readbacks and decode power](data/qwen-power-caps.csv) · [Decode at all nine input depths](https://github.com/zacangemi/local-llm-infrastructure-v3/blob/main/data/third-3090-power-sweep.csv)
 
 ### What did DFlash2 buy at 250 W?
 
