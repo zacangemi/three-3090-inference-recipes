@@ -1,0 +1,27 @@
+name: validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repository:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check the published numbers against the request timings and server logs
+        run: python3 analyze.py
+      - name: Check that every recipe resolves to a launch command
+        run: |
+          for recipe in recipes/*.json; do
+            python3 serve.py "$(basename "$recipe" .json)" --print
+          done
