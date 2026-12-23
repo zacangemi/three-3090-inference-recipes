@@ -1,5 +1,7 @@
 # Tuning Qwen and DeepSeek on Three RTX 3090s
 
+[![Repository validation](https://github.com/zacangemi/three-3090-inference-recipes/actions/workflows/validate.yml/badge.svg)](https://github.com/zacangemi/three-3090-inference-recipes/actions/workflows/validate.yml)
+
 I wanted a coding model to keep answering quickly after it had read a large project. My workstation has three 24 GiB RTX 3090s, 128 GB of system RAM and one 16-core Threadripper PRO 9955WX. I used llama.cpp to measure the time spent reading new input (**prefill**) and the time spent writing the next answer (**decode**). Everything here is single-stream.
 
 **Qwen:** A third GPU raised raw generation from **42.61 to 52.62 tokens/s** early in a frozen conversation. At 261,873 input tokens the gain was **19.49 to 20.99**. A separate, placement-matched DFlash2 experiment delivered **1.82–1.92×** pooled decode throughput and shortened the complete replay by **17.7–18.7%**.
